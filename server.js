@@ -31,7 +31,7 @@ function deal(s){
  s.burn=[d.pop()];s.deck=d;s.round=(s.round||0)+1;s.turn=(s.round-1)%s.players.length;s.scores=s.scores||{};
  Object.assign(s,{phase:'play',step:'start',held:null,heldFrom:null,power:null,kTarget:null,caller:null,owes:{},peek:null,result:null,log:[]});
  for(const p of s.players)if(s.scores[p]==null)s.scores[p]=0;
- log(s,null,'Round '+s.round+' dealt. Memorise your bottom two cards!');
+ log(s,null,'Round '+s.round+' dealt. Good luck!');
 }
 function finish(s){s.phase='end';s.result={};for(const p of s.players){const t=(s.hands[p]||[]).reduce((a,c)=>a+(c?val(c):0),0);s.result[p]=t;s.scores[p]=(s.scores[p]||0)+t}
  Object.assign(s,{held:null,heldFrom:null,step:'start',power:null,kTarget:null,owes:{}});log(s,null,'Cards revealed!')}
@@ -108,7 +108,7 @@ function newCode() {
 function newRoom() {
   const code = newCode();
   const R = {
-    code, tokens: new Map(), names: {}, clients: new Map(), reveals: {}, memo: {}, watchers: new Set(), touched: Date.now(),
+    code, tokens: new Map(), names: {}, clients: new Map(), reveals: {}, watchers: new Set(), touched: Date.now(),
     s: { code, phase: 'lobby', host: null, players: [], round: 0, scores: {}, log: [], hands: {}, deck: [], burn: [], owes: {},
          turn: 0, step: 'start', held: null, heldFrom: null, power: null, kTarget: null, caller: null, peek: null, result: null }
   };
@@ -120,9 +120,9 @@ const online = (R, p) => (R.clients.get(p) || new Set()).size > 0;
 
 // What one player is allowed to see.
 function view(R, pid) {
-  const s = R.s, now = Date.now(), cu = s.players[s.turn], rv = R.reveals[pid] || {}, memo = s.phase === 'play' ? (R.memo[pid] || []) : [];
+  const s = R.s, now = Date.now(), cu = s.players[s.turn], rv = R.reveals[pid] || {};
   const end = s.phase === 'end';
-  const show = c => end || rv[c.id] > now || memo.includes(c.id) || (s.step === 'kswap' && cu === pid && c.id === s.kTarget);
+  const show = c => end || rv[c.id] > now || (s.step === 'kswap' && cu === pid && c.id === s.kTarget);
   const hands = {};
   for (const p of s.players) hands[p] = (s.hands[p] || []).map(c => (c ? (show(c) ? c : { id: c.id }) : null));
   const on = {};
@@ -132,7 +132,7 @@ function view(R, pid) {
     round: s.round, turn: s.turn, step: s.step, power: s.power, kTarget: s.kTarget, caller: s.caller, owes: s.owes || {},
     heldFrom: s.heldFrom, held: s.held ? (cu === pid || s.heldFrom === 'burn' ? s.held : { id: 'held' }) : null,
     peek: s.peek ? { cardId: s.peek.cardId, n: s.peek.n } : null, result: s.result, log: s.log, hands,
-    deckCount: s.deck.length, burnTop: s.burn[s.burn.length - 1] || null, burnCount: s.burn.length, memo: memo.length > 0
+    deckCount: s.deck.length, burnTop: s.burn[s.burn.length - 1] || null, burnCount: s.burn.length
   };
 }
 
@@ -170,7 +170,6 @@ function doAction(R, pid, type, args) {
     case 'skipPower': return A.skipPower(s);
     case 'tap': return A.tap(s, str(a[0]));
     case 'give': return A.give(s, str(a[0]));
-    case 'memoDone': delete R.memo[pid]; return;
     case 'skipTurn': {
       const cu = s.players[s.turn];
       if (s.phase !== 'play' || !s.players.includes(pid) || cu === pid) return false;
@@ -184,12 +183,24 @@ function doAction(R, pid, type, args) {
   }
 }
 
+// Everyone must hold at least one card. Anyone left with none takes one from the deck
+// without seeing it (unless they're about to be given one after a correct tap).
+function ensureOneCard(s) {
+  if (s.phase !== 'play') return;
+  const owed = Object.values(s.owes || {});
+  for (const p of s.players) {
+    if (count(s.hands[p]) || owed.includes(p)) continue;
+    const c = drawCard(s);
+    if (c) { put(s.hands[p] || (s.hands[p] = []), c); log(s, p, '{a} had no cards left, so they take one from the deck without looking.'); }
+  }
+}
+
 function afterAction(R, before) {
   const s = R.s;
+  ensureOneCard(s);
   if (s.round !== before.round && s.phase === 'play') {
-    // New deal: everyone may look at their bottom two cards until they press "Got them".
-    R.memo = {}; R.reveals = {};
-    for (const p of s.players) { const h = s.hands[p]; R.memo[p] = [h[1] && h[1].id, h[3] && h[3].id].filter(Boolean); }
+    // New deal: nobody gets to look at their cards at the start.
+    R.reveals = {};
   }
   if (s.peek && s.peek.n !== before.peekN) {
     const by = s.peek.by;

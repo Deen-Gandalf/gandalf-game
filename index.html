@@ -57,7 +57,7 @@ main{max-width:1180px;margin:0 auto;padding:18px max(4vw,14px) 30px}
 .card.sel{outline:3px solid var(--brass);transform:translateY(-6px)}
 .card.hl{animation:pulse 1s ease-in-out 3}
 @keyframes pulse{50%{box-shadow:0 0 0 6px var(--brass)}}
-.hand{display:grid;grid-template-rows:repeat(2,auto);grid-auto-flow:column;gap:8px;justify-content:start}
+.hand{display:flex;flex-wrap:nowrap;gap:8px;overflow-x:auto;padding:6px 2px 8px}
 .sm{--cw:46px}
 </style>
 
@@ -78,7 +78,6 @@ main{max-width:1180px;margin:0 auto;padding:18px max(4vw,14px) 30px}
 .acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
 .mine{padding:16px;border-radius:20px;background:rgba(0,0,0,.16);border:1px solid var(--line)}
 .mine .hand{gap:12px}
-.memo{margin-bottom:12px;padding:10px 14px;border-radius:12px;background:rgba(232,189,95,.18);display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-weight:600}
 .log{font-size:14px;color:var(--muted);display:grid;gap:4px;max-height:190px;overflow:auto}.log b{color:var(--ink)}
 .res{display:grid;gap:10px}.res .r{display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:10px 12px;border-radius:14px;background:rgba(255,240,220,.07)}
 .res .r.win{background:rgba(232,189,95,.22)}.res .pts{font-size:26px;font-weight:800;width:2.4em;text-align:right}
@@ -96,13 +95,14 @@ main{max-width:1180px;margin:0 auto;padding:18px max(4vw,14px) 30px}
 <ul>
 <li><b>Goal:</b> have the lowest total when the cards are revealed. 2–6 players, one deck with two jokers.</li>
 <li><b>Values:</b> A = 1, 2–10 face value, J = 11, Q = 12, black K = 13, red K = −1, Joker = 0.</li>
-<li><b>Deal:</b> everyone gets 4 cards face down in a 2×2 square and may look at their bottom two once. After that you have to remember them.</li>
+<li><b>Deal:</b> everyone gets 4 cards face down in a row. You don't get to look at any of them, so use powers to find out what you have and remember it.</li>
+<li><b>Always one card:</b> if you ever end up with no cards, you take one from the deck without looking at it.</li>
 <li><b>Your turn:</b> draw from the deck or take the top card of the burn pile. Then swap it with one of your cards (the old card is burned), or swap it for a matching set of your cards (e.g. two 7s for one card). A card drawn from the deck can also go straight onto the burn pile, which uses its power.</li>
 <li><b>Powers</b> (only when burned straight from the deck): 7/8 look at one of your cards · 9/10 look at an opponent's card · J swap any two cards (at least one yours) without looking · Q skip the next player · black K look at an opponent's card, then choose whether to swap it with one of yours.</li>
 <li><b>Tapping:</b> any time, if you think an opponent has a card matching the top of the burn pile, press Tap (or the burn pile) and pick their card. Right: their card is burned and you give them one of yours, and if that matches too you can keep tapping. Wrong: you take a penalty card.</li>
 <li><b>Calling Gandalf:</b> at the start of your turn, instead of drawing, call Gandalf if you think you're lowest. Everyone else gets one more turn and you get none. A Queen still skips people in the last lap, so the lap only ends once the player just before the caller has had their turn. Then all cards are revealed.</li>
 </ul>
-<p class="note">Choices made for parts not settled yet: the opening peek at your bottom two cards; a set that doesn't match burns your drawn card and gives you a penalty card; a wrong tap's card stays hidden; scores add up across rounds. The server only ever sends you the cards you're allowed to see.</p>
+<p class="note">Choices made for parts not settled yet: a set that doesn't match burns your drawn card and gives you a penalty card; a wrong tap's card stays hidden; scores add up across rounds. The server only ever sends you the cards you're allowed to see.</p>
 </details></section>
 
 <script>
@@ -229,7 +229,7 @@ function tableEl(){
   <button class="pile${pileGo?' go':''}" data-a="deck"${pileGo?'':' disabled'} aria-label="Deck, ${s.deckCount} cards">${cardEl({id:'deck'})}<span>Deck · ${s.deckCount}</span></button>
   <button class="pile${pileGo&&top?' go':''}" data-a="${pileGo?'burn':'tap'}"${(pileGo&&top)||burnTap?'':' disabled'} aria-label="Burn pile">${top?cardEl(top):cardEl(null)}<span>Burn pile</span></button>${held}
  </div><div>${promptAndActs()}</div></div>
- ${mi>=0?`<div class="mine${cu===me?' now':''}">${s.memo?`<div class="memo">Memorise your bottom two cards. <button data-a="memo">Got them</button></div>`:''}<div class="who">Your cards<small>${count(s.hands[me])} cards</small>${badges(me)}</div>${handEl(me,false)}</div>`:''}
+ ${mi>=0?`<div class="mine${cu===me?' now':''}"><div class="who">Your cards<small>${count(s.hands[me])} cards</small>${badges(me)}</div>${handEl(me,false)}</div>`:''}
  <div class="panel">${logEl()}</div></section>`;
 }
 
@@ -263,7 +263,6 @@ function onAct(a){
  else if(a==='keep')act('kingSwap',null);
  else if(a==='tap'){ui.mode='tap';ui.sel=[];render()}
  else if(a==='tapoff'){ui.mode=null;render()}
- else if(a==='memo')act('memoDone');
  else if(a==='skipturn')act('skipTurn');
 }
 document.addEventListener('click',e=>{const c=e.target.closest('[data-cid]');if(c){onCard(c.dataset.cid);return}const b=e.target.closest('[data-a]');if(b&&!b.disabled)onAct(b.dataset.a)});
