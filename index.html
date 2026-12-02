@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gandalf card game</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Nunito+Sans:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a lively card table for friends, quick to read mid-game
+   IDEA: an oxblood baize card table seen from above
+   PICTURE: the table itself: opponents' hands on top, piles in the middle, your hand at the bottom
+   COLOUR and TYPE: oxblood felt, ivory cards, brass highlights; Cinzel for the name, Nunito Sans for the rest
+   LAYOUT: one column, table first, rules tucked underneath */
+:root{color-scheme:light dark;--felt:light-dark(#6c1b26,#3d0e15);--felt2:light-dark(#571520,#2b090f);--ink:#f7efe1;--muted:light-dark(#ecd3cc,#cdb0aa);--card:#f8f2e4;--cink:#1d1a16;--red:#b0122c;--brass:#e8bd5f;--line:rgba(255,236,214,.2);--cw:70px}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+html{background:var(--felt2)}*{box-sizing:border-box;min-width:0}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% 30%,var(--felt),var(--felt2) 75%) fixed;color:var(--ink);font:16px/1.5 "Nunito Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:Cinzel,Georgia,serif;margin:0;line-height:1.05;text-wrap:balance}
+button{font:inherit;font-weight:800;min-height:44px;padding:0 18px;border-radius:12px;border:1px solid var(--line);background:rgba(255,240,220,.1);color:var(--ink);cursor:pointer}
+button:hover{background:rgba(255,240,220,.18)}button.pri{background:var(--brass);color:#2a1406;border-color:transparent}button.pri:hover{filter:brightness(1.06)}
+button:disabled{opacity:.4;cursor:default}button:focus-visible,.card:focus-visible,input:focus-visible{outline:3px solid var(--brass);outline-offset:2px}
+input{font:inherit;font-size:18px;min-height:44px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.25);color:var(--ink);letter-spacing:.2em;text-transform:uppercase;width:9em}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<style>
+.top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px max(4vw,14px);border-bottom:1px solid var(--line)}
+.top h1{font-size:28px;letter-spacing:.04em}.top .sp{flex:1}
+.chip{font-weight:800;padding:6px 12px;border-radius:999px;background:rgba(0,0,0,.25);border:1px solid var(--line);white-space:nowrap}
+.chip b{letter-spacing:.18em;color:var(--brass)}
+</style>
+<header class="top"><h1>Gandalf</h1><span class="sp"></span><span id="room"></span></header>
+
+<style>
+main{max-width:1180px;margin:0 auto;padding:18px max(4vw,14px) 30px}
+.msg{padding:40px 0;text-align:center;color:var(--muted)}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;align-items:center;padding:24px 0}
+.hero h2{font-size:clamp(36px,6vw,52px)}.hero p{color:var(--muted);max-width:34em}
+.fan{position:relative;height:230px}.fan .card{position:absolute;left:50%;top:20px;--cw:110px;transform-origin:50% 120%}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px}
+.panel{background:rgba(0,0,0,.18);border:1px solid var(--line);border-radius:18px;padding:18px}
+.plist{list-style:none;padding:0;margin:12px 0;display:grid;gap:8px}.plist li{display:flex;gap:10px;align-items:center;padding:10px 14px;border-radius:12px;background:rgba(255,240,220,.07)}
+.seat{font-weight:800;color:var(--brass);width:1.6em}
+@media(max-width:700px){.hero{grid-template-columns:1fr}.fan{height:190px;order:-1}.fan .card{--cw:88px}}
+</style>
+
+<style>
+.card{width:var(--cw);height:calc(var(--cw)*1.4);border-radius:calc(var(--cw)*.11);position:relative;flex:none;box-shadow:0 2px 0 rgba(0,0,0,.25),0 6px 14px rgba(0,0,0,.28);transition:transform .15s}
+.card.face{background:var(--card);color:var(--cink);display:grid;place-items:center;font-weight:800}
+.card.face.red{color:var(--red)}
+.cr{position:absolute;top:6%;left:9%;font-size:calc(var(--cw)*.24);line-height:1}
+.cs{font-size:calc(var(--cw)*.42);line-height:1}.card.jk .cs{font-size:calc(var(--cw)*.17);font-family:Cinzel,serif}
+.cv{position:absolute;bottom:5%;right:8%;font-size:max(10px,calc(var(--cw)*.14));opacity:.7;font-weight:600}
+.card.back{background:repeating-linear-gradient(45deg,transparent 0 7px,rgba(248,232,205,.22) 7px 8px),repeating-linear-gradient(-45deg,transparent 0 7px,rgba(248,232,205,.22) 7px 8px),#4a0f18;border:calc(var(--cw)*.06) solid var(--card)}
+.card.back::after{content:"";position:absolute;inset:32% 28%;border-radius:50%;background:radial-gradient(circle,#fff6e4 0 18%,rgba(232,189,95,.6) 30%,transparent 62%)}
+.card.slot{background:transparent;border:2px dashed var(--line);box-shadow:none}
+.card.tgt{cursor:pointer}.card.tgt:hover{transform:translateY(-4px)}
+.card.tgt{outline:2px solid rgba(232,189,95,.55);outline-offset:2px}
+.card.sel{outline:3px solid var(--brass);transform:translateY(-6px)}
+.card.hl{animation:pulse 1s ease-in-out 3}
+@keyframes pulse{50%{box-shadow:0 0 0 6px var(--brass)}}
+.hand{display:grid;grid-template-rows:repeat(2,auto);grid-auto-flow:column;gap:8px;justify-content:start}
+.sm{--cw:46px}
+</style>
+
+<style>
+.table{display:grid;gap:16px}
+.opps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px}
+.opp{padding:12px;border-radius:16px;background:rgba(0,0,0,.16);border:1px solid var(--line)}
+.opp.now,.mine.now{border-color:var(--brass);box-shadow:0 0 0 2px rgba(232,189,95,.35)}
+.who{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin-bottom:8px;font-weight:800}
+.who small{font-weight:600;color:var(--muted)}
+.badge{font-size:13px;font-weight:800;padding:2px 8px;border-radius:999px;background:var(--brass);color:#2a1406;white-space:nowrap}
+.mid{display:grid;grid-template-columns:auto minmax(0,1fr);gap:22px;align-items:center;padding:18px;border-radius:20px;background:rgba(0,0,0,.2);border:1px solid var(--line)}
+.piles{display:flex;gap:16px;align-items:flex-end}
+.pile{display:grid;gap:6px;justify-items:center;font-size:13px;color:var(--muted);background:none;border:0;padding:0;min-height:0;font-weight:600}
+.pile.go .card{outline:2px solid var(--brass);outline-offset:3px}
+.pile:disabled{opacity:1}
+.prompt{font-size:17px;font-weight:600}.prompt b{color:var(--brass)}
+.acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.mine{padding:16px;border-radius:20px;background:rgba(0,0,0,.16);border:1px solid var(--line)}
+.mine .hand{gap:12px}
+.memo{margin-bottom:12px;padding:10px 14px;border-radius:12px;background:rgba(232,189,95,.18);display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-weight:600}
+.log{font-size:14px;color:var(--muted);display:grid;gap:4px;max-height:190px;overflow:auto}.log b{color:var(--ink)}
+.res{display:grid;gap:10px}.res .r{display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:10px 12px;border-radius:14px;background:rgba(255,240,220,.07)}
+.res .r.win{background:rgba(232,189,95,.22)}.res .pts{font-size:26px;font-weight:800;width:2.4em;text-align:right}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#1c0a0d;color:var(--ink);padding:12px 18px;border-radius:12px;border:1px solid var(--line);font-weight:700;z-index:5;max-width:90vw}
+@media(max-width:600px){:root{--cw:56px}.sm{--cw:40px}.mid{grid-template-columns:1fr}.top h1{font-size:24px}}
+</style>
+<main id="app"><p class="msg">Setting the table…</p><noscript><p class="msg">Turn on JavaScript to play.</p></noscript></main>
+
+<style>
+.rules{max-width:1180px;margin:0 auto;padding:0 max(4vw,14px) 40px}
+.rules details{border-top:1px solid var(--line);padding-top:14px}.rules summary{font-family:Cinzel,serif;font-size:22px;cursor:pointer;min-height:44px}
+.rules ul{padding-left:1.2em;max-width:70ch}.rules li{margin:6px 0}.rules .note{color:var(--muted);font-size:14px}
+</style>
+<section class="rules"><details><summary>How to play</summary>
+<ul>
+<li><b>Goal:</b> have the lowest total when the cards are revealed. 2–6 players, one deck with two jokers.</li>
+<li><b>Values:</b> A = 1, 2–10 face value, J = 11, Q = 12, black K = 13, red K = −1, Joker = 0.</li>
+<li><b>Deal:</b> everyone gets 4 cards face down in a 2×2 square and may look at their bottom two once. After that you have to remember them.</li>
+<li><b>Your turn:</b> draw from the deck or take the top card of the burn pile. Then swap it with one of your cards (the old card is burned), or swap it for a matching set of your cards (e.g. two 7s for one card). A card drawn from the deck can also go straight onto the burn pile, which uses its power.</li>
+<li><b>Powers</b> (only when burned straight from the deck): 7/8 look at one of your cards · 9/10 look at an opponent's card · J swap any two cards (at least one yours) without looking · Q skip the next player · black K look at an opponent's card, then choose whether to swap it with one of yours.</li>
+<li><b>Tapping:</b> any time, if you think an opponent has a card matching the top of the burn pile, press Tap (or the burn pile) and pick their card. Right: their card is burned and you give them one of yours, and if that matches too you can keep tapping. Wrong: you take a penalty card.</li>
+<li><b>Calling Gandalf:</b> at the start of your turn, instead of drawing, call Gandalf if you think you're lowest. Everyone else gets one more turn and you get none. A Queen still skips people in the last lap, so the lap only ends once the player just before the caller has had their turn. Then all cards are revealed.</li>
+</ul>
+<p class="note">Choices made for parts not settled yet: the opening peek at your bottom two cards; a set that doesn't match burns your drawn card and gives you a penalty card; a wrong tap's card stays hidden; scores add up across rounds. The server only ever sends you the cards you're allowed to see.</p>
+</details></section>
+
+<script>
+{
+const SUIT={S:'♠',H:'♥',D:'♦',C:'♣'};
+const val=c=>c.r==='JK'?0:c.r==='A'?1:c.r==='J'?11:c.r==='Q'?12:c.r==='K'?((c.s==='S'||c.s==='C')?13:-1):+c.r;
+const label=c=>!c||!c.r?'a card':c.r==='JK'?'a Joker':c.r+SUIT[c.s];
+const powerOf=c=>!c||!c.r?null:({'7':'peekOwn','8':'peekOwn','9':'peekOpp','10':'peekOpp',J:'jack',Q:'skip'})[c.r]||(c.r==='K'&&(c.s==='S'||c.s==='C')?'king':null);
+const POW={peekOwn:'look at one of your own cards',peekOpp:"look at one of an opponent's cards",jack:'swap any two cards (at least one yours) without looking',king:"look at an opponent's card, then choose whether to swap it with one of yours",skip:'skip the next player'};
+const count=h=>(h||[]).filter(Boolean).length;
+const $=q=>document.querySelector(q);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store={get(a,k){try{return window[a].getItem(k)}catch(e){return null}},set(a,k,v){try{window[a].setItem(k,v)}catch(e){}}};
+const rnd=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+let token=store.get('sessionStorage','gandalf-token');if(!/^[a-z0-9]{16,64}$/.test(token||'')){token=rnd();store.set('sessionStorage','gandalf-token',token)}
+let myName=store.get('localStorage','gandalf-name')||'';
+let S=null,me=null,code=null,es=null,ui={mode:null,sel:[]},uiKey='',flash={},lastPeek=null,toastT=null,busy=false;
+
+function toast(t){let el=$('.toast');if(!el){el=document.createElement('div');el.className='toast';el.setAttribute('role','status');document.body.appendChild(el)}el.textContent=t;clearTimeout(toastT);toastT=setTimeout(()=>el.remove(),3500)}
+function nm(u){if(!u)return '';if(u===me)return 'You';return (S&&S.names[u])||'A player'}
+async function api(p,b){try{const r=await fetch(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,...b})});return await r.json()}catch(e){return{error:"Couldn't reach the server. Check your connection."}}}
+async function act(type,...args){if(busy)return;busy=true;const r=await api('/api/act',{code,type,args});busy=false;if(r.error)toast(r.error)}
+function getName(){const el=$('#nm');const n=(el?el.value:myName).replace(/\s+/g,' ').trim().slice(0,16);if(!n){toast('Enter your name first.');if(el)el.focus();return null}myName=n;store.set('localStorage','gandalf-name',n);return n}
+
+async function create(){const n=getName();if(!n)return;const r=await api('/api/create',{name:n});if(r.error)return toast(r.error);openGame(r.code)}
+async function join(c){c=String(c||'').toUpperCase().replace(/[^A-Z]/g,'');if(c.length!==4)return toast('Room codes are 4 letters.');const n=getName();if(!n)return;
+ const r=await api('/api/join',{name:n,code:c});if(r.error)return toast(r.error);if(r.note)toast(r.note);openGame(r.code)}
+function openGame(c){
+ if(es)es.close();code=c;S=null;ui={mode:null,sel:[]};if(location.hash!=='#'+c)location.hash=c;render();
+ es=new EventSource('/api/stream?code='+encodeURIComponent(c)+'&token='+token);
+ es.onmessage=e=>{try{onState(JSON.parse(e.data))}catch(x){}};
+ es.onerror=()=>{if(!S||es.readyState===2){es.close();toast('That table could not be found. It may have closed.');closeGame()}};
+}
+function closeGame(){if(es)es.close();es=null;S=null;code=null;if(location.hash)history.replaceState(null,'',location.pathname);render()}
+
+function onState(s){
+ const prev=S;S=s;me=s.me;
+ if(s.peek&&s.peek.n!==lastPeek){if(prev){flash[s.peek.cardId]=Date.now()+3000;setTimeout(render,3100)}lastPeek=s.peek.n}
+ const k=[s.phase,s.round,s.turn,s.step,!!s.owes[me]].join('|');if(k!==uiKey){uiKey=k;ui={mode:ui.mode==='tap'&&s.phase==='play'?'tap':null,sel:[]}}
+ render();
+}
+
+function cardEl(c,o={}){
+ if(!c)return `<div class="card slot${o.sm?' sm':''}" aria-hidden="true"></div>`;
+ const cl=['card'];if(o.sm)cl.push('sm');if(o.tgt)cl.push('tgt');if(o.sel)cl.push('sel');if(flash[c.id]>Date.now())cl.push('hl');
+ const d=o.tgt?` data-cid="${esc(c.id)}" role="button" tabindex="0"`:'';
+ if(!c.r)return `<div class="${cl.join(' ')} back"${d} aria-label="Face-down card"></div>`;
+ const red=c.r==='JK'?c.s==='R':(c.s==='H'||c.s==='D');cl.push('face',red?'red':'blk');if(c.r==='JK')cl.push('jk');
+ return `<div class="${cl.join(' ')}"${d} aria-label="${esc(label(c))}"><span class="cr">${c.r==='JK'?'★':esc(c.r)}</span><span class="cs">${c.r==='JK'?'Joker':esc(SUIT[c.s])}</span><span class="cv">${val(c)}</span></div>`;
+}
+function mode(){
+ const s=S;if(!s||s.phase!=='play'||!s.players.includes(me))return{};
+ if(s.owes[me])return{own:1,k:'give'};
+ if(ui.mode==='tap')return{opp:1,k:'tap'};
+ if(s.players[s.turn]!==me)return{};
+ if(s.step==='drawn')return{own:1,k:ui.mode==='set'?'setsel':'swap'};
+ if(s.step==='power')return s.power==='peekOwn'?{own:1,k:'peek'}:s.power==='peekOpp'?{opp:1,k:'peek'}:s.power==='jack'?{own:1,opp:1,k:'jacksel'}:s.power==='king'?{opp:1,k:'kinglook'}:{};
+ if(s.step==='kswap')return{own:1,k:'kingswap'};
+ return{};
+}
+function handEl(p,small){const m=mode(),tg=p===me?m.own:m.opp;
+ return `<div class="hand">${(S.hands[p]||[]).map(c=>c?cardEl(c,{sm:small,tgt:!!tg,sel:ui.sel.includes(c.id)}):cardEl(null,{sm:small})).join('')}</div>`}
+function logEl(){return `<div class="log" aria-live="polite">${S.log.slice().reverse().slice(0,8).map(l=>`<div>${esc(l.m).replace('{a}','<b>'+esc(nm(l.u))+'</b>').replace('{b}','<b>'+esc(nm(l.b))+'</b>').replace('{c}','<b>'+esc(l.c?label(l.c):'')+'</b>')}</div>`).join('')}</div>`}
+
+function promptAndActs(){
+ const s=S,cu=s.players[s.turn],top=s.burnTop,inG=s.players.includes(me),owe=s.owes[me];let p='',b='';
+ const tapBtn=inG&&top&&!owe?(ui.mode==='tap'?`<button data-a="tapoff">Cancel tap</button>`:`<button data-a="tap">Tap</button>`):'';
+ if(!inG)p=`You're watching this round. You'll join when it ends.`;
+ else if(owe)p=`Correct tap! Choose one of your cards to give to <b>${esc(nm(owe))}</b>.`;
+ else if(ui.mode==='tap')p=`Pick the opponent's card you think matches <b>${esc(label(top))}</b>. A wrong guess means a penalty card.`;
+ else if(cu!==me){const w=`<b>${esc(nm(cu))}</b>`;p=s.step==='drawn'?`${w} is deciding what to do with their card.`:s.step==='power'||s.step==='kswap'?`${w} is using a power: ${esc(POW[s.power]||'')}.`:`It's ${w}'s turn.`;
+  if(s.caller)p+=` <b>${esc(nm(s.caller))}</b> called Gandalf, so this is the last lap.`;
+  if(!s.online[cu])b=`<button data-a="skipturn">${esc(nm(cu))} is offline. Skip their turn</button>`}
+ else if(s.step==='start'){p=s.caller?`<b>Your last turn!</b> ${esc(nm(s.caller))} called Gandalf.`:`<b>Your turn.</b> Draw from the deck, take the top burn card, or call Gandalf if you think you're lowest.`;
+  b=`<button class="pri" data-a="deck">Draw from deck</button>${top?`<button data-a="burn">Take ${esc(label(top))}</button>`:''}<button data-a="call"${s.caller?' disabled':''}>Call Gandalf</button>`}
+ else if(s.step==='drawn'){const pw=s.heldFrom==='deck'&&powerOf(s.held);
+  if(ui.mode==='set'){p=`Pick 2 or more of your cards that you think match, then swap them for your <b>${esc(label(s.held))}</b>. Get it wrong and you take a penalty card.`;b=`<button class="pri" data-a="setgo"${ui.sel.length<2?' disabled':''}>Swap set (${ui.sel.length})</button><button data-a="setoff">Back</button>`}
+  else{p=`You have <b>${esc(label(s.held))}</b>. Click one of your cards to swap it in${s.heldFrom==='deck'?', or burn it'+(pw?` to ${esc(POW[pw])}`:''):''}.`;
+   b=`${s.heldFrom==='deck'?`<button class="pri" data-a="discard">Burn it${pw?' and use power':''}</button>`:''}<button data-a="set">Swap for a set…</button>`}}
+ else if(s.step==='power'){p=`Power: <b>${esc(POW[s.power])}</b>. ${s.power==='jack'?'Pick two cards.':'Click a card.'}`;
+  b=(s.power==='jack'?`<button class="pri" data-a="jackgo"${ui.sel.length!==2?' disabled':''}>Swap these two</button>`:'')+`<button data-a="skippow">Skip power</button>`}
+ else if(s.step==='kswap'){p=`That card is shown face up. Click one of your cards to swap with it, or keep your cards.`;b=`<button data-a="keep">Don't swap</button>`}
+ return `<div class="prompt">${p}</div><div class="acts">${b}${tapBtn}</div>`;
+}
+
+function render(){
+ const app=$('#app'),room=$('#room');
+ room.innerHTML=code?`<span class="chip">Room <b>${esc(code)}</b></span> <button data-a="copy">Copy invite link</button>${S&&['lobby','end'].includes(S.phase)&&S.players.includes(me)?' <button data-a="leave">Leave</button>':''}`:'';
+ if(!code){app.innerHTML=lobbyEl();return}
+ if(!S){app.innerHTML='<p class="msg">Finding table '+esc(code)+'…</p>';return}
+ app.innerHTML=S.phase==='lobby'?waitEl():tableEl();
+}
+function lobbyEl(){
+ const fan=[{r:'K',s:'H'},{r:'JK',s:'R'},{r:'7',s:'S'},{r:'A',s:'D'}].map((c,i)=>cardEl({id:'f'+i,...c}).replace('class="card','style="transform:translateX(-50%) rotate('+(i*14-21)+'deg)" class="card')).join('');
+ const h=location.hash.slice(1).toUpperCase();
+ return `<section class="hero"><div><h2>Lowest hand wins. If you can remember it.</h2><p>Open a table, send your friends the link, and play with up to six people. Peek, swap, tap and call Gandalf when you think you're lowest.</p>
+ <div class="row"><input id="nm" maxlength="16" placeholder="Your name" aria-label="Your name" autocomplete="nickname" value="${esc(myName)}" style="letter-spacing:0;text-transform:none;width:12em"></div>
+ <div class="row"><button class="pri" data-a="create">Open a new table</button></div>
+ <div class="row"><input id="jc" maxlength="4" placeholder="CODE" aria-label="Room code" autocomplete="off" value="${esc(/^[A-Z]{4}$/.test(h)?h:'')}"><button data-a="join">Join table</button></div></div>
+ <div class="fan" aria-hidden="true">${fan}</div></section>`;
+}
+function waitEl(){
+ const s=S,inG=s.players.includes(me);
+ return `<section class="panel"><h2 style="font-size:32px">Waiting at table ${esc(code)}</h2><p style="color:var(--muted)">Send your friends the invite link, or the code <b style="color:var(--brass);letter-spacing:.15em">${esc(code)}</b>. ${s.players.length}/6 seated, at least 2 needed.</p>
+ <ol class="plist">${s.players.map((p,i)=>`<li><span class="seat">${i+1}</span><span>${esc(nm(p))}</span>${p===s.host?'<span class="badge">Host</span>':''}${s.online[p]?'':'<small style="color:var(--muted)">offline</small>'}</li>`).join('')}</ol>
+ <div class="row">${inG?`<button class="pri" data-a="start"${s.players.length<2?' disabled':''}>Deal the cards</button>`:(s.players.length<6?`<button class="pri" data-a="joinme">Take a seat</button>`:'<span>This table is full.</span>')}<button data-a="exit">Back to start</button></div></section>`;
+}
+function tableEl(){
+ const s=S,mi=s.players.indexOf(me),cu=s.players[s.turn],top=s.burnTop;
+ const opps=mi>=0?[...s.players.slice(mi+1),...s.players.slice(0,mi)]:s.players;
+ const badges=p=>`${s.phase==='play'&&p===cu?'<span class="badge">Turn</span>':''}${p===s.caller?'<span class="badge">Called Gandalf</span>':''}${s.online[p]?'':'<small>offline</small>'}`;
+ if(s.phase==='end'){
+  const order=s.players.slice().sort((a,b)=>s.result[a]-s.result[b]),best=s.result[order[0]],win=order.filter(p=>s.result[p]===best);
+  return `<section class="panel"><h2 style="font-size:36px">${win.includes(me)?'You win the round!':esc(win.map(nm).join(' & '))+' win'+(win.length>1?'':'s')+' the round'}</h2>
+  ${s.caller&&!win.includes(s.caller)?`<p style="color:var(--muted)">${esc(nm(s.caller))} called Gandalf but wasn't lowest.</p>`:''}
+  <div class="res" style="margin-top:14px">${order.map(p=>`<div class="r${win.includes(p)?' win':''}"><span class="pts">${s.result[p]}</span><div><div class="who">${esc(nm(p))} ${p===s.caller?'<span class="badge">Called Gandalf</span>':''}<small>Total so far: ${s.scores[p]??0}</small></div>${handEl(p,true)}</div></div>`).join('')}</div>
+  <div class="row">${s.players.includes(me)?`<button class="pri" data-a="start">Deal again</button>`:`<button class="pri" data-a="joinme">Join next round</button>`}<button data-a="exit">Back to start</button></div></section>`;
+ }
+ const owe=s.owes[me],pileGo=cu===me&&s.step==='start'&&!owe,burnTap=!pileGo&&mi>=0&&top&&!owe;
+ const held=s.held?`<div class="pile">${cardEl(s.held)}<span>${cu===me?'Your card':esc(nm(cu))+"'s card"}</span></div>`:'';
+ return `<section class="table">
+ <div class="opps">${opps.map(p=>`<div class="opp${p===cu?' now':''}"><div class="who">${esc(nm(p))}<small>${count(s.hands[p])} cards</small>${badges(p)}</div>${handEl(p,true)}</div>`).join('')}</div>
+ <div class="mid"><div class="piles">
+  <button class="pile${pileGo?' go':''}" data-a="deck"${pileGo?'':' disabled'} aria-label="Deck, ${s.deckCount} cards">${cardEl({id:'deck'})}<span>Deck · ${s.deckCount}</span></button>
+  <button class="pile${pileGo&&top?' go':''}" data-a="${pileGo?'burn':'tap'}"${(pileGo&&top)||burnTap?'':' disabled'} aria-label="Burn pile">${top?cardEl(top):cardEl(null)}<span>Burn pile</span></button>${held}
+ </div><div>${promptAndActs()}</div></div>
+ ${mi>=0?`<div class="mine${cu===me?' now':''}">${s.memo?`<div class="memo">Memorise your bottom two cards. <button data-a="memo">Got them</button></div>`:''}<div class="who">Your cards<small>${count(s.hands[me])} cards</small>${badges(me)}</div>${handEl(me,false)}</div>`:''}
+ <div class="panel">${logEl()}</div></section>`;
+}
+
+function onCard(cid){
+ const k=mode().k;if(!k)return;
+ if(k==='give')act('give',cid);
+ else if(k==='tap'){ui.mode=null;render();act('tap',cid)}
+ else if(k==='swap')act('swap',cid);
+ else if(k==='setsel'||k==='jacksel'){const i=ui.sel.indexOf(cid);if(i>=0)ui.sel.splice(i,1);else{ui.sel.push(cid);if(k==='jacksel'&&ui.sel.length>2)ui.sel.shift()}render()}
+ else if(k==='peek')act('peek',cid);
+ else if(k==='kinglook')act('kingLook',cid);
+ else if(k==='kingswap')act('kingSwap',cid);
+}
+function onAct(a){
+ if(a==='create')create();
+ else if(a==='join')join($('#jc')&&$('#jc').value);
+ else if(a==='exit')closeGame();
+ else if(a==='copy'){const link=location.origin+location.pathname+'#'+code;(navigator.clipboard?navigator.clipboard.writeText(link):Promise.reject()).then(()=>toast('Invite link copied.'),()=>toast('Share this link: '+link))}
+ else if(a==='joinme')join(code);
+ else if(a==='leave')act('leave').then(closeGame);
+ else if(a==='start')act('start');
+ else if(a==='deck')act('draw','deck');
+ else if(a==='burn')act('draw','burn');
+ else if(a==='call')act('call');
+ else if(a==='discard')act('discard');
+ else if(a==='set'){ui.mode='set';ui.sel=[];render()}
+ else if(a==='setoff'){ui.mode=null;ui.sel=[];render()}
+ else if(a==='setgo'){const ids=ui.sel.slice();ui.mode=null;ui.sel=[];act('set',ids)}
+ else if(a==='jackgo'){const[x,y]=ui.sel;ui.sel=[];act('jack',x,y)}
+ else if(a==='skippow')act('skipPower');
+ else if(a==='keep')act('kingSwap',null);
+ else if(a==='tap'){ui.mode='tap';ui.sel=[];render()}
+ else if(a==='tapoff'){ui.mode=null;render()}
+ else if(a==='memo')act('memoDone');
+ else if(a==='skipturn')act('skipTurn');
+}
+document.addEventListener('click',e=>{const c=e.target.closest('[data-cid]');if(c){onCard(c.dataset.cid);return}const b=e.target.closest('[data-a]');if(b&&!b.disabled)onAct(b.dataset.a)});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='jc')onAct('join');else if(e.key==='Enter'&&e.target.id==='nm')onAct(location.hash.length===5?'join':'create');else if((e.key==='Enter'||e.key===' ')&&e.target.dataset&&e.target.dataset.cid){e.preventDefault();onCard(e.target.dataset.cid)}});
+document.addEventListener('input',e=>{if(e.target.id==='nm')myName=e.target.value});
+
+// Arriving from an invite link: join straight away if we already know your name.
+const h=location.hash.slice(1).toUpperCase();
+if(/^[A-Z]{4}$/.test(h)&&myName)join(h);else render();
+}
+</script>
+</body></html>
