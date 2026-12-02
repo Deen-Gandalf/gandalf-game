@@ -57,7 +57,10 @@ main{max-width:1180px;margin:0 auto;padding:18px max(4vw,14px) 30px}
 .card.sel{outline:3px solid var(--brass);transform:translateY(-6px)}
 .card.hl{animation:pulse 1s ease-in-out 3}
 @keyframes pulse{50%{box-shadow:0 0 0 6px var(--brass)}}
-.hand{display:flex;flex-wrap:nowrap;gap:8px;overflow-x:auto;padding:6px 2px 8px}
+.hand{display:flex;flex-wrap:nowrap;gap:8px;padding:6px 2px 22px}
+.hand .card{flex:0 1 var(--cw);width:auto;height:auto;aspect-ratio:1/1.4;min-width:24px}
+.hand .card::before{content:attr(data-n);position:absolute;left:0;right:0;bottom:-20px;text-align:center;font:700 12px/1 "Nunito Sans",sans-serif;color:var(--muted)}
+.card.mv{box-shadow:0 0 0 3px var(--brass),0 8px 18px rgba(0,0,0,.35)}
 .sm{--cw:46px}
 </style>
 
@@ -95,7 +98,8 @@ main{max-width:1180px;margin:0 auto;padding:18px max(4vw,14px) 30px}
 <ul>
 <li><b>Goal:</b> have the lowest total when the cards are revealed. 2–6 players, one deck with two jokers.</li>
 <li><b>Values:</b> A = 1, 2–10 face value, J = 11, Q = 12, black K = 13, red K = −1, Joker = 0.</li>
-<li><b>Deal:</b> everyone gets 4 cards face down in a row. You don't get to look at any of them, so use powers to find out what you have and remember it.</li>
+<li><b>Deal:</b> everyone gets 4 cards face down in a row. You don't get to look at any of them, so use powers to find out what you have and remember it. The burn pile starts empty.</li>
+<li><b>Keeping track:</b> every spot in a hand is numbered, cards slide across the table when they move, and the log says which numbered spots were swapped.</li>
 <li><b>Always one card:</b> if you ever end up with no cards, you take one from the deck without looking at it.</li>
 <li><b>Your turn:</b> draw from the deck or take the top card of the burn pile. Then swap it with one of your cards (the old card is burned), or swap it for a matching set of your cards (e.g. two 7s for one card). A card drawn from the deck can also go straight onto the burn pile, which uses its power.</li>
 <li><b>Powers</b> (only when burned straight from the deck): 7/8 look at one of your cards · 9/10 look at an opponent's card · J swap any two cards (at least one yours) without looking · Q skip the next player · black K look at an opponent's card, then choose whether to swap it with one of yours.</li>
@@ -119,7 +123,8 @@ const store={get(a,k){try{return window[a].getItem(k)}catch(e){return null}},set
 const rnd=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
 let token=store.get('sessionStorage','gandalf-token');if(!/^[a-z0-9]{16,64}$/.test(token||'')){token=rnd();store.set('sessionStorage','gandalf-token',token)}
 let myName=store.get('localStorage','gandalf-name')||'';
-let S=null,me=null,code=null,es=null,ui={mode:null,sel:[]},uiKey='',flash={},lastPeek=null,toastT=null,busy=false;
+let S=null,me=null,code=null,es=null,ui={mode:null,sel:[]},uiKey='',flash={},moved={},lastPeek=null,toastT=null,busy=false,moveT=null;
+const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function toast(t){let el=$('.toast');if(!el){el=document.createElement('div');el.className='toast';el.setAttribute('role','status');document.body.appendChild(el)}el.textContent=t;clearTimeout(toastT);toastT=setTimeout(()=>el.remove(),3500)}
 function nm(u){if(!u)return '';if(u===me)return 'You';return (S&&S.names[u])||'A player'}
@@ -146,10 +151,11 @@ function onState(s){
 }
 
 function cardEl(c,o={}){
- if(!c)return `<div class="card slot${o.sm?' sm':''}" aria-hidden="true"></div>`;
- const cl=['card'];if(o.sm)cl.push('sm');if(o.tgt)cl.push('tgt');if(o.sel)cl.push('sel');if(flash[c.id]>Date.now())cl.push('hl');
- const d=o.tgt?` data-cid="${esc(c.id)}" role="button" tabindex="0"`:'';
- if(!c.r)return `<div class="${cl.join(' ')} back"${d} aria-label="Face-down card"></div>`;
+ const num=o.n?` data-n="${o.n}"`:'';
+ if(!c)return `<div class="card slot${o.sm?' sm':''}"${num} aria-hidden="true"></div>`;
+ const cl=['card'];if(o.sm)cl.push('sm');if(o.tgt)cl.push('tgt');if(o.sel)cl.push('sel');if(flash[c.id]>Date.now())cl.push('hl');if(moved[c.id]>Date.now())cl.push('mv');
+ const d=` data-k="${esc(c.id)}" data-p="${esc(o.p||'')}"${num}`+(o.tgt?` data-cid="${esc(c.id)}" role="button" tabindex="0"`:'');
+ if(!c.r)return `<div class="${cl.join(' ')} back"${d} aria-label="Face-down card${o.n?' '+o.n:''}"></div>`;
  const red=c.r==='JK'?c.s==='R':(c.s==='H'||c.s==='D');cl.push('face',red?'red':'blk');if(c.r==='JK')cl.push('jk');
  return `<div class="${cl.join(' ')}"${d} aria-label="${esc(label(c))}"><span class="cr">${c.r==='JK'?'★':esc(c.r)}</span><span class="cs">${c.r==='JK'?'Joker':esc(SUIT[c.s])}</span><span class="cv">${val(c)}</span></div>`;
 }
@@ -164,8 +170,8 @@ function mode(){
  return{};
 }
 function handEl(p,small){const m=mode(),tg=p===me?m.own:m.opp;
- return `<div class="hand">${(S.hands[p]||[]).map(c=>c?cardEl(c,{sm:small,tgt:!!tg,sel:ui.sel.includes(c.id)}):cardEl(null,{sm:small})).join('')}</div>`}
-function logEl(){return `<div class="log" aria-live="polite">${S.log.slice().reverse().slice(0,8).map(l=>`<div>${esc(l.m).replace('{a}','<b>'+esc(nm(l.u))+'</b>').replace('{b}','<b>'+esc(nm(l.b))+'</b>').replace('{c}','<b>'+esc(l.c?label(l.c):'')+'</b>')}</div>`).join('')}</div>`}
+ return `<div class="hand">${(S.hands[p]||[]).map((c,i)=>c?cardEl(c,{sm:small,n:i+1,p:p+':'+i,tgt:!!tg,sel:ui.sel.includes(c.id)}):cardEl(null,{sm:small,n:i+1})).join('')}</div>`}
+function logEl(){return `<div class="log" aria-live="polite">${S.log.slice().reverse().slice(0,8).map(l=>`<div>${esc(l.m).split('{a}').join('<b>'+esc(nm(l.u))+'</b>').split('{b}').join('<b>'+esc(nm(l.b))+'</b>').split('{c}').join('<b>'+esc(l.c?label(l.c):'')+'</b>')}</div>`).join('')}</div>`}
 
 function promptAndActs(){
  const s=S,cu=s.players[s.turn],top=s.burnTop,inG=s.players.includes(me),owe=s.owes[me];let p='',b='';
@@ -188,7 +194,20 @@ function promptAndActs(){
  return `<div class="prompt">${p}</div><div class="acts">${b}${tapBtn}</div>`;
 }
 
-function render(){
+function snapRects(){const m={};document.querySelectorAll('#app [data-k]').forEach(e=>{const r=e.getBoundingClientRect();r.p=e.dataset.p;m[e.dataset.k]=r});return m}
+// Slide every card that changed place from where it was to where it is now, and make it glow for a moment.
+function flyCards(before){
+ if(!before.deck)return;const from=before.held||before.deck,now=Date.now();let any=false;
+ document.querySelectorAll('#app [data-k]').forEach(e=>{const k=e.dataset.k;if(k==='deck')return;let r=before[k];
+  if(r&&r.p===e.dataset.p)return;
+  if(!r){if(!e.closest('.hand')||!from)return;r=from}
+  const n=e.getBoundingClientRect(),dx=r.left-n.left,dy=r.top-n.top;if(Math.abs(dx)<3&&Math.abs(dy)<3)return;
+  moved[k]=now+2600;e.classList.add('mv');any=true;
+  if(!calm&&e.animate)e.animate([{transform:`translate(${dx}px,${dy}px) scale(${r.width/n.width})`,zIndex:3},{transform:'none',zIndex:3}],{duration:600,easing:'cubic-bezier(.2,.7,.2,1)'})});
+ if(any){clearTimeout(moveT);moveT=setTimeout(render,2700)}
+}
+function render(){const before=snapRects();draw();flyCards(before)}
+function draw(){
  const app=$('#app'),room=$('#room');
  room.innerHTML=code?`<span class="chip">Room <b>${esc(code)}</b></span> <button data-a="copy">Copy invite link</button>${S&&['lobby','end'].includes(S.phase)&&S.players.includes(me)?' <button data-a="leave">Leave</button>':''}`:'';
  if(!code){app.innerHTML=lobbyEl();return}
@@ -222,12 +241,12 @@ function tableEl(){
   <div class="row">${s.players.includes(me)?`<button class="pri" data-a="start">Deal again</button>`:`<button class="pri" data-a="joinme">Join next round</button>`}<button data-a="exit">Back to start</button></div></section>`;
  }
  const owe=s.owes[me],pileGo=cu===me&&s.step==='start'&&!owe,burnTap=!pileGo&&mi>=0&&top&&!owe;
- const held=s.held?`<div class="pile">${cardEl(s.held)}<span>${cu===me?'Your card':esc(nm(cu))+"'s card"}</span></div>`:'';
+ const held=s.held?`<div class="pile">${cardEl(s.held,{p:'held'})}<span>${cu===me?'Your card':esc(nm(cu))+"'s card"}</span></div>`:'';
  return `<section class="table">
  <div class="opps">${opps.map(p=>`<div class="opp${p===cu?' now':''}"><div class="who">${esc(nm(p))}<small>${count(s.hands[p])} cards</small>${badges(p)}</div>${handEl(p,true)}</div>`).join('')}</div>
  <div class="mid"><div class="piles">
-  <button class="pile${pileGo?' go':''}" data-a="deck"${pileGo?'':' disabled'} aria-label="Deck, ${s.deckCount} cards">${cardEl({id:'deck'})}<span>Deck · ${s.deckCount}</span></button>
-  <button class="pile${pileGo&&top?' go':''}" data-a="${pileGo?'burn':'tap'}"${(pileGo&&top)||burnTap?'':' disabled'} aria-label="Burn pile">${top?cardEl(top):cardEl(null)}<span>Burn pile</span></button>${held}
+  <button class="pile${pileGo?' go':''}" data-a="deck"${pileGo?'':' disabled'} aria-label="Deck, ${s.deckCount} cards">${cardEl({id:'deck'},{p:'deck'})}<span>Deck · ${s.deckCount}</span></button>
+  <button class="pile${pileGo&&top?' go':''}" data-a="${pileGo?'burn':'tap'}"${(pileGo&&top)||burnTap?'':' disabled'} aria-label="Burn pile">${top?cardEl(top,{p:'burn'}):cardEl(null)}<span>Burn pile</span></button>${held}
  </div><div>${promptAndActs()}</div></div>
  ${mi>=0?`<div class="mine${cu===me?' now':''}"><div class="who">Your cards<small>${count(s.hands[me])} cards</small>${badges(me)}</div>${handEl(me,false)}</div>`:''}
  <div class="panel">${logEl()}</div></section>`;

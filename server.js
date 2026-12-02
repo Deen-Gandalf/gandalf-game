@@ -28,7 +28,7 @@ function drawCard(s){if(!s.deck.length){if(s.burn.length<2)return null;const top
 const myTurn=s=>s.phase==='play'&&s.players[s.turn]===me&&!(s.owes&&s.owes[me]);
 function deal(s){
  const d=shuffle(newDeck()).map(c=>({...c,id:rid()}));s.hands={};for(const p of s.players)s.hands[p]=[d.pop(),d.pop(),d.pop(),d.pop()];
- s.burn=[d.pop()];s.deck=d;s.round=(s.round||0)+1;s.turn=(s.round-1)%s.players.length;s.scores=s.scores||{};
+ s.burn=[];s.deck=d;s.round=(s.round||0)+1;s.turn=(s.round-1)%s.players.length;s.scores=s.scores||{};
  Object.assign(s,{phase:'play',step:'start',held:null,heldFrom:null,power:null,kTarget:null,caller:null,owes:{},peek:null,result:null,log:[]});
  for(const p of s.players)if(s.scores[p]==null)s.scores[p]=0;
  log(s,null,'Round '+s.round+' dealt. Good luck!');
@@ -54,12 +54,13 @@ const A={
   else{c=drawCard(s);if(!c)return 'There are no cards left to draw.';log(s,me,'{a} drew from the deck.')}
   s.held=c;s.heldFrom=src;s.step='drawn'},
  swap(s,cid){if(!myTurn(s)||s.step!=='drawn')return false;const f=find(s,cid);if(!f||f.p!==me)return 'Pick one of your own cards.';
-  const out=s.hands[me][f.i];s.hands[me][f.i]=s.held;s.burn.push(out);log(s,me,'{a} swapped a card in and burned {c}.',null,out);endTurn(s,false)},
+  const out=s.hands[me][f.i];s.hands[me][f.i]=s.held;s.burn.push(out);log(s,me,'{a} swapped the drawn card into spot #'+(f.i+1)+' and burned {c}.',null,out);endTurn(s,false)},
  set(s,ids){if(!myTurn(s)||s.step!=='drawn')return false;if(ids.length<2)return 'Pick at least 2 of your cards.';
   const fs=ids.map(id=>find(s,id));if(fs.some(f=>!f||f.p!==me))return 'Pick only your own cards.';const h=s.hands[me],cs=fs.map(f=>h[f.i]);
+  const spots=fs.map(f=>'#'+(f.i+1)).join(', ');
   if(cs.every(c=>c.r===cs[0].r)){fs.forEach(f=>h[f.i]=null);h[Math.min(...fs.map(f=>f.i))]=s.held;cs.forEach(c=>s.burn.push(c));trim(h);
-   log(s,me,'{a} swapped a set of '+cs.length+' matching cards for one card.',null,null)}
-  else{s.burn.push(s.held);const pc=drawCard(s);if(pc)put(h,pc);log(s,me,"{a} tried a set that didn't match. Their drawn card was burned and they take a penalty card.")}
+   log(s,me,'{a} swapped the matching set in spots '+spots+' for the drawn card (now in spot #'+(Math.min(...fs.map(f=>f.i))+1)+').',null,null)}
+  else{s.burn.push(s.held);const pc=drawCard(s);if(pc)put(h,pc);log(s,me,"{a} tried a set in spots "+spots+" that didn't match. The drawn card was burned and a penalty card went into spot #"+(h.indexOf(pc)+1)+'.')}
   endTurn(s,false)},
  discard(s){if(!myTurn(s)||s.step!=='drawn')return false;if(s.heldFrom!=='deck')return 'A card from the burn pile has to be swapped in.';
   const c=s.held;s.burn.push(c);s.held=null;const p=powerOf(c);log(s,me,'{a} burned {c}.',null,c);
@@ -68,26 +69,26 @@ const A={
   endTurn(s,false)},
  peek(s,cid){if(!myTurn(s)||s.step!=='power'||!['peekOwn','peekOpp'].includes(s.power))return false;const f=find(s,cid);if(!f)return 'That card has moved. Pick again.';
   if(s.power==='peekOwn'&&f.p!==me)return 'Pick one of your own cards.';if(s.power==='peekOpp'&&f.p===me)return "Pick an opponent's card.";
-  s.peek={by:me,cardId:cid,n:Date.now()};log(s,me,f.p===me?'{a} looked at one of their own cards.':"{a} looked at one of {b}'s cards.",f.p);endTurn(s,false)},
+  s.peek={by:me,cardId:cid,n:Date.now()};log(s,me,f.p===me?'{a} looked at their own card #'+(f.i+1)+'.':"{a} looked at {b}'s card #"+(f.i+1)+'.',f.p);endTurn(s,false)},
  jack(s,a,b){if(!myTurn(s)||s.step!=='power'||s.power!=='jack')return false;const fa=find(s,a),fb=find(s,b);if(!fa||!fb||a===b)return 'Pick two cards.';
   if(fa.p!==me&&fb.p!==me)return 'At least one of the two cards must be yours.';
   const t=s.hands[fa.p][fa.i];s.hands[fa.p][fa.i]=s.hands[fb.p][fb.i];s.hands[fb.p][fb.i]=t;
-  if(fa.p===me&&fb.p===me)log(s,me,'{a} swapped two of their own cards around.');else log(s,me,"{a} swapped one of their cards with one of {b}'s.",fa.p===me?fb.p:fa.p);
+  if(fa.p===me&&fb.p===me)log(s,me,'{a} swapped their own cards #'+(fa.i+1)+' and #'+(fb.i+1)+'.');else{const mi=fa.p===me?fa:fb,ot=fa.p===me?fb:fa;log(s,me,'{a} swapped their card #'+(mi.i+1)+" with {b}'s card #"+(ot.i+1)+'.',ot.p)}
   endTurn(s,false)},
  kingLook(s,cid){if(!myTurn(s)||s.step!=='power'||s.power!=='king')return false;const f=find(s,cid);if(!f||f.p===me)return "Pick an opponent's card.";
-  s.peek={by:me,cardId:cid,n:Date.now()};s.kTarget=cid;s.step='kswap';log(s,me,"{a} is looking at one of {b}'s cards…",f.p)},
+  s.peek={by:me,cardId:cid,n:Date.now()};s.kTarget=cid;s.step='kswap';log(s,me,"{a} is looking at {b}'s card #"+(f.i+1)+'…',f.p)},
  kingSwap(s,cid){if(!myTurn(s)||s.step!=='kswap')return false;const t=find(s,s.kTarget);
-  if(cid&&t){const f=find(s,cid);if(!f||f.p!==me)return 'Pick one of your own cards to swap.';const x=s.hands[me][f.i];s.hands[me][f.i]=s.hands[t.p][t.i];s.hands[t.p][t.i]=x;log(s,me,"{a} swapped one of their cards with {b}'s card.",t.p)}
+  if(cid&&t){const f=find(s,cid);if(!f||f.p!==me)return 'Pick one of your own cards to swap.';const x=s.hands[me][f.i];s.hands[me][f.i]=s.hands[t.p][t.i];s.hands[t.p][t.i]=x;log(s,me,'{a} swapped their card #'+(f.i+1)+" with {b}'s card #"+(t.i+1)+'.',t.p)}
   else log(s,me,'{a} decided not to swap.');
   endTurn(s,false)},
  skipPower(s){if(!myTurn(s)||!['power','kswap'].includes(s.step))return false;log(s,me,'{a} chose not to use the power.');endTurn(s,false)},
  tap(s,cid){if(s.phase!=='play')return 'The round is over.';if(!s.players.includes(me))return 'Only players can tap.';if(s.owes&&s.owes[me])return 'Give your card first.';
   const top=s.burn[s.burn.length-1];if(!top)return 'The burn pile is empty.';const f=find(s,cid);if(!f)return 'That card has moved. Try again.';if(f.p===me)return "Tap an opponent's card.";
   const c=s.hands[f.p][f.i];s.owes=s.owes||{};
-  if(c.r===top.r){s.hands[f.p][f.i]=null;trim(s.hands[f.p]);s.burn.push(c);if(count(s.hands[me]))s.owes[me]=f.p;log(s,me,"{a} tapped {b}'s card and was right. It was {c}!",f.p,c)}
-  else{const pc=drawCard(s);if(pc)put(s.hands[me]||(s.hands[me]=[]),pc);log(s,me,"{a} tapped {b}'s card and was wrong, so they take a penalty card.",f.p)}},
+  if(c.r===top.r){s.hands[f.p][f.i]=null;trim(s.hands[f.p]);s.burn.push(c);if(count(s.hands[me]))s.owes[me]=f.p;log(s,me,"{a} tapped {b}'s card #"+(f.i+1)+' and was right. It was {c}!',f.p,c)}
+  else{const pc=drawCard(s);const mh=s.hands[me]||(s.hands[me]=[]);if(pc)put(mh,pc);log(s,me,"{a} tapped {b}'s card #"+(f.i+1)+' and was wrong. A penalty card went into their spot #'+(mh.indexOf(pc)+1)+'.',f.p)}},
  give(s,cid){const to=s.owes&&s.owes[me];if(!to||s.phase!=='play')return false;const f=find(s,cid);if(!f||f.p!==me)return 'Choose one of your own cards.';
-  const c=s.hands[me][f.i];s.hands[me][f.i]=null;trim(s.hands[me]);put(s.hands[to]||(s.hands[to]=[]),c);delete s.owes[me];log(s,me,'{a} gave {b} one of their cards.',to)}
+  const c=s.hands[me][f.i];s.hands[me][f.i]=null;trim(s.hands[me]);const th=s.hands[to]||(s.hands[to]=[]);put(th,c);delete s.owes[me];log(s,me,'{a} gave {b} their card #'+(f.i+1)+", which is now {b}'s card #"+(th.indexOf(c)+1)+'.',to)}
 };
 
 // ---------- Tables ----------
@@ -191,7 +192,7 @@ function ensureOneCard(s) {
   for (const p of s.players) {
     if (count(s.hands[p]) || owed.includes(p)) continue;
     const c = drawCard(s);
-    if (c) { put(s.hands[p] || (s.hands[p] = []), c); log(s, p, '{a} had no cards left, so they take one from the deck without looking.'); }
+    if (c) { put(s.hands[p] || (s.hands[p] = []), c); log(s, p, '{a} had no cards left, so a card from the deck went face down into spot #' + (s.hands[p].indexOf(c) + 1) + '.'); }
   }
 }
 
