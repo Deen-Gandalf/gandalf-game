@@ -111,7 +111,7 @@ function newCode() {
 function newRoom() {
   const code = newCode();
   const R = {
-    code, tokens: new Map(), names: {}, clients: new Map(), reveals: {}, watchers: new Set(), touched: Date.now(),
+    code, tokens: new Map(), names: {}, clients: new Map(), reveals: {}, watchers: new Set(), bots: new Set(), mem: {}, pub: {}, timers: {}, touched: Date.now(),
     s: { code, phase: 'lobby', host: null, players: [], round: 0, scores: {}, log: [], hands: {}, deck: [], burn: [], owes: {},
          turn: 0, step: 'start', held: null, heldFrom: null, power: null, kTarget: null, caller: null, peek: null, result: null }
   };
@@ -119,7 +119,7 @@ function newRoom() {
   return R;
 }
 
-const online = (R, p) => (R.clients.get(p) || new Set()).size > 0;
+const online = (R, p) => R.bots.has(p) || (R.clients.get(p) || new Set()).size > 0;
 
 // What one player is allowed to see.
 function view(R, pid) {
@@ -135,7 +135,7 @@ function view(R, pid) {
     round: s.round, turn: s.turn, step: s.step, power: s.power, kTarget: s.kTarget, caller: s.caller, owes: s.owes || {},
     heldFrom: s.heldFrom, held: s.held ? (cu === pid || s.heldFrom === 'burn' ? s.held : { id: 'held' }) : null,
     peek: s.peek ? { cardId: s.peek.cardId, n: s.peek.n } : null, result: s.result, log: s.log, hands,
-    deckCount: s.deck.length, burnTop: s.burn[s.burn.length - 1] || null, burnCount: s.burn.length
+    bots: [...R.bots], deckCount: s.deck.length, burnTop: s.burn[s.burn.length - 1] || null, burnCount: s.burn.length
   };
 }
 
@@ -173,6 +173,8 @@ function doAction(R, pid, type, args) {
     case 'skipPower': return A.skipPower(s);
     case 'tap': return A.tap(s, str(a[0]));
     case 'give': return A.give(s, str(a[0]));
+    case 'addBot': return addBot(R, pid);
+    case 'removeBot': return removeBot(R, pid, str(a[0]));
     case 'skipTurn': {
       const cu = s.players[s.turn];
       if (s.phase !== 'play' || !s.players.includes(pid) || cu === pid) return false;
@@ -200,10 +202,11 @@ function ensureOneCard(s) {
 
 function afterAction(R, before) {
   const s = R.s;
+  R.moves = (R.moves || 0) + 1;
   ensureOneCard(s);
   if (s.round !== before.round && s.phase === 'play') {
-    // New deal: nobody gets to look at their cards at the start.
-    R.reveals = {};
+    // New deal: nobody gets to look at their cards at the start, and bots forget the last round.
+    R.reveals = {}; R.mem = {}; R.pub = {};
   }
   if (s.peek && s.peek.n !== before.peekN) {
     const by = s.peek.by;
@@ -211,6 +214,159 @@ function afterAction(R, before) {
     setTimeout(() => broadcast(R), 5200);
   }
   broadcast(R);
+  scheduleBots(R);
+}
+
+// ---------- Computer players ----------
+// Bots play on the server like anyone else. They only "know" cards they have seen themselves
+// (peeks, King looks, cards they swapped in) plus cards everyone saw taken from the burn pile.
+const BOT_NAMES = ['Frodo', 'Samwise', 'Merry', 'Pippin', 'Bilbo', 'Arwen', 'Legolas', 'Gimli', 'Éowyn', 'Faramir'];
+const BOT_PACE = +process.env.BOT_PACE || 1; // lower = faster bots (used for testing)
+const UNKNOWN = 6; // what a bot assumes an unseen card is worth
+
+const isBot = (R, p) => R.bots.has(p);
+function knows(R, bot, c) { return c && ((R.mem[bot] || {})[c.id] || R.pub[c.id]) ? true : false; }
+function remember(R, bot, c) { if (c) (R.mem[bot] = R.mem[bot] || {})[c.id] = true; }
+
+function addBot(R, pid) {
+  const s = R.s;
+  if (!['lobby', 'end'].includes(s.phase)) return 'You can add computer players between rounds.';
+  if (!s.players.includes(pid)) return 'Take a seat first.';
+  if (s.players.length >= 6) return 'This table is full (6 players).';
+  const used = new Set(Object.values(R.names));
+  const name = (BOT_NAMES.find(n => !used.has(n + ' (bot)')) || 'Bot ' + (R.bots.size + 1)) + ' (bot)';
+  const id = 'b' + rnd(4);
+  R.bots.add(id); R.names[id] = name;
+  me = id; A.join(s);
+}
+function removeBot(R, pid, id) {
+  const s = R.s;
+  if (!['lobby', 'end'].includes(s.phase)) return 'You can remove computer players between rounds.';
+  if (!s.players.includes(pid) || !R.bots.has(id)) return false;
+  me = id; A.leave(s); R.bots.delete(id); delete R.mem[id];
+}
+
+// One bot move, run through the same rules and broadcast as a human move.
+function botMove(R, bot, type, ...args) {
+  const s = R.s;
+  if (process.env.BOT_DEBUG) console.log('MOVE', bot, type, s.step);
+  const before = { round: s.round, peekN: s.peek && s.peek.n };
+  if (type === 'swap' || type === 'set') { if (s.held && s.heldFrom === 'burn') R.pub[s.held.id] = true; remember(R, bot, s.held); }
+  const err = doAction(R, bot, type, args);
+  if (process.env.BOT_DEBUG && err !== undefined) console.log('BOTERR', bot, type, JSON.stringify(args), err);
+  if (err === undefined) afterAction(R, before);
+  return err;
+}
+
+function ownCards(R, bot) {
+  return (R.s.hands[bot] || []).map((c, i) => c && { c, i, v: knows(R, bot, c) ? val(c) : null }).filter(Boolean);
+}
+const worstKnown = cards => cards.filter(x => x.v !== null).sort((a, b) => b.v - a.v)[0];
+
+function botTurn(R, bot) {
+  const s = R.s;
+  if (process.env.BOT_DEBUG) console.log('TURN', bot, s.step, 'cur', s.players[s.turn]===bot, 'owes', !!s.owes[bot]);
+  if (s.phase !== 'play') return;
+  if (s.owes[bot]) { // gave a correct tap: hand over the highest card it knows, otherwise any card
+    const mine = ownCards(R, bot), pick = worstKnown(mine) || mine[0];
+    if (pick) botMove(R, bot, 'give', pick.c.id);
+    return;
+  }
+  if (s.players[s.turn] !== bot) return;
+  const mine = ownCards(R, bot), unknown = mine.filter(x => x.v === null), hi = worstKnown(mine);
+  const top = s.burn[s.burn.length - 1];
+  const opps = s.players.filter(p => p !== bot).flatMap(p => (s.hands[p] || []).map((c, i) => c && { c, i, p }).filter(Boolean));
+
+  if (s.step === 'start') {
+    const est = mine.reduce((t, x) => t + (x.v === null ? UNKNOWN : x.v), 0);
+    if (!s.caller && unknown.length <= 1 && est <= 7) return botMove(R, bot, 'call');
+    if (top && val(top) <= 3 && ((hi && hi.v > val(top) + 1) || unknown.length)) return botMove(R, bot, 'draw', 'burn');
+    if (botMove(R, bot, 'draw', 'deck') === undefined) return;
+    if (top) return botMove(R, bot, 'draw', 'burn');
+    if (!s.caller) return botMove(R, bot, 'call');
+    log(s, bot, '{a} had nothing to draw and passed.'); endTurn(s, false); return afterAction(R, { round: s.round });
+  }
+
+  if (s.step === 'drawn') {
+    const h = s.held, hv = val(h);
+    // A known matching pair worth more than the drawn card: swap the whole set.
+    const byRank = {};
+    for (const x of mine) if (x.v !== null) (byRank[x.c.r] = byRank[x.c.r] || []).push(x);
+    const set = Object.values(byRank).filter(g => g.length >= 2).sort((a, b) => b[0].v * b.length - a[0].v * a.length)[0];
+    if (set && set.reduce((t, x) => t + x.v, 0) > hv) return botMove(R, bot, 'set', set.map(x => x.c.id));
+    if (hi && hi.v > hv + 1) return botMove(R, bot, 'swap', hi.c.id);
+    if (hv <= 3 && unknown.length) return botMove(R, bot, 'swap', unknown[Math.floor(Math.random() * unknown.length)].c.id);
+    if (s.heldFrom === 'burn') return botMove(R, bot, 'swap', (hi || unknown[0] || mine[0]).c.id);
+    return botMove(R, bot, 'discard');
+  }
+
+  if (s.step === 'power') {
+    const unknownOpp = opps.filter(x => !knows(R, bot, x.c));
+    if (s.power === 'peekOwn') {
+      if (!unknown.length) return botMove(R, bot, 'skipPower');
+      const x = unknown[0]; botMove(R, bot, 'peek', x.c.id); remember(R, bot, x.c); return;
+    }
+    if (s.power === 'peekOpp') {
+      if (!unknownOpp.length) return botMove(R, bot, 'skipPower');
+      const x = unknownOpp[Math.floor(Math.random() * unknownOpp.length)]; botMove(R, bot, 'peek', x.c.id); remember(R, bot, x.c); return;
+    }
+    if (s.power === 'jack') {
+      const lowOpp = opps.filter(x => knows(R, bot, x.c)).sort((a, b) => val(a.c) - val(b.c))[0];
+      if (hi && lowOpp && val(lowOpp.c) < hi.v - 2) return botMove(R, bot, 'jack', hi.c.id, lowOpp.c.id);
+      if (hi && hi.v >= 10 && unknownOpp.length) return botMove(R, bot, 'jack', hi.c.id, unknownOpp[Math.floor(Math.random() * unknownOpp.length)].c.id);
+      return botMove(R, bot, 'skipPower');
+    }
+    if (s.power === 'king') {
+      const target = unknownOpp[Math.floor(Math.random() * unknownOpp.length)] || opps[0];
+      if (!target) return botMove(R, bot, 'skipPower');
+      remember(R, bot, target.c); return botMove(R, bot, 'kingLook', target.c.id);
+    }
+    return botMove(R, bot, 'skipPower');
+  }
+
+  if (s.step === 'kswap') {
+    const t = find(s, s.kTarget), tc = t && s.hands[t.p][t.i];
+    if (tc && hi && hi.v > val(tc) + 1) return botMove(R, bot, 'kingSwap', hi.c.id);
+    if (tc && val(tc) <= 1 && unknown.length) return botMove(R, bot, 'kingSwap', unknown[0].c.id);
+    return botMove(R, bot, 'kingSwap', null);
+  }
+}
+
+// A bot taps an opponent's card when it knows that card matches the top of the burn pile.
+function botTapTarget(R, bot) {
+  const s = R.s, top = s.burn[s.burn.length - 1];
+  if (s.phase !== 'play' || !top || s.owes[bot]) return null;
+  for (const p of s.players) {
+    if (p === bot) continue;
+    for (const c of s.hands[p] || []) if (c && c.r === top.r && knows(R, bot, c)) return c.id;
+  }
+  return null;
+}
+
+function later(R, key, ms, fn) {
+  if (R.timers[key]) return;
+  R.timers[key] = setTimeout(() => { delete R.timers[key]; if (rooms.get(R.code) === R) fn(); }, ms);
+}
+function scheduleBots(R) {
+  const s = R.s;
+  if (s.phase !== 'play' || !R.bots.size) return;
+  const cu = s.players[s.turn];
+  for (const bot of R.bots) {
+    if (!s.players.includes(bot)) continue;
+    if (s.owes[bot]) later(R, bot + ':give', 1300 * BOT_PACE, () => botTurn(R, bot));
+    else if (bot === cu) later(R, bot + ':turn', (s.step === 'start' ? 1700 : 1400) * BOT_PACE, () => {
+      const k = () => R.moves;
+      const was = k();
+      try { botTurn(R, bot); } catch (e) { console.error('bot error', e); }
+      if (process.env.BOT_DEBUG && k() === was) console.log('SAME', was, 'cur', R.s.players[R.s.turn]===bot, 'owes', JSON.stringify(R.s.owes));
+      if (k() === was && R.s.phase === 'play' && R.s.players[R.s.turn] === bot) { // nothing happened: pass the turn
+        if (process.env.BOT_DEBUG) console.log('PASS', JSON.stringify({turnIs:R.s.players[R.s.turn]===bot,step:R.s.step,power:R.s.power,held:R.s.held,heldFrom:R.s.heldFrom,owes:R.s.owes,hand:R.s.hands[bot],deck:R.s.deck.length,burn:R.s.burn.length}));
+        if (R.s.held) R.s.burn.push(R.s.held);
+        log(R.s, bot, '{a} passed.'); endTurn(R.s, false); afterAction(R, { round: R.s.round });
+      }
+    });
+    if (botTapTarget(R, bot)) later(R, bot + ':tap', (1600 + Math.random() * 2200) * BOT_PACE, () => { const id = botTapTarget(R, bot); if (id) botMove(R, bot, 'tap', id); });
+  }
 }
 
 // ---------- Web server ----------

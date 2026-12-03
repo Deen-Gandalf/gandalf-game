@@ -104,6 +104,7 @@ main{max-width:1180px;margin:0 auto;padding:18px max(4vw,14px) 30px}
 <li><b>Your turn:</b> draw from the deck or take the top card of the burn pile. Then swap it with one of your cards (the old card is burned), or swap it for a matching set of your cards (e.g. two 7s for one card). A card drawn from the deck can also go straight onto the burn pile, which uses its power.</li>
 <li><b>Powers</b> (only when burned straight from the deck): 7/8 look at one of your cards · 9/10 look at an opponent's card · J swap any two cards on the table without looking (yours, an opponent's, or two opponents') · Q skip the next player · black K look at an opponent's card, then choose whether to swap it with one of yours.</li>
 <li><b>Tapping:</b> any time, if you think an opponent has a card matching the top of the burn pile, press Tap (or the burn pile) and pick their card. Right: their card is burned and you give them one of yours, and if that matches too you can keep tapping. Wrong: you take a penalty card.</li>
+<li><b>Computer players:</b> add them in the waiting room or between rounds. They only know cards they've seen, and they will tap you if they know you have a match!</li>
 <li><b>Calling Gandalf:</b> at the start of your turn, instead of drawing, call Gandalf if you think you're lowest. Everyone else gets one more turn and you get none. A Queen still skips people in the last lap, so the lap only ends once the player just before the caller has had their turn. Then all cards are revealed.</li>
 </ul>
 <p class="note">Choices made for parts not settled yet: a set that doesn't match burns your drawn card and gives you a penalty card; a wrong tap's card stays hidden; scores add up across rounds. The server only ever sends you the cards you're allowed to see.</p>
@@ -225,9 +226,9 @@ function lobbyEl(){
 }
 function waitEl(){
  const s=S,inG=s.players.includes(me);
- return `<section class="panel"><h2 style="font-size:32px">Waiting at table ${esc(code)}</h2><p style="color:var(--muted)">Send your friends the invite link, or the code <b style="color:var(--brass);letter-spacing:.15em">${esc(code)}</b>. ${s.players.length}/6 seated, at least 2 needed.</p>
- <ol class="plist">${s.players.map((p,i)=>`<li><span class="seat">${i+1}</span><span>${esc(nm(p))}</span>${p===s.host?'<span class="badge">Host</span>':''}${s.online[p]?'':'<small style="color:var(--muted)">offline</small>'}</li>`).join('')}</ol>
- <div class="row">${inG?`<button class="pri" data-a="start"${s.players.length<2?' disabled':''}>Deal the cards</button>`:(s.players.length<6?`<button class="pri" data-a="joinme">Take a seat</button>`:'<span>This table is full.</span>')}<button data-a="exit">Back to start</button></div></section>`;
+ return `<section class="panel"><h2 style="font-size:32px">Waiting at table ${esc(code)}</h2><p style="color:var(--muted)">Send your friends the invite link, or the code <b style="color:var(--brass);letter-spacing:.15em">${esc(code)}</b>. ${s.players.length}/6 seated, at least 2 needed. No friends around? Add computer players.</p>
+ <ol class="plist">${s.players.map((p,i)=>`<li><span class="seat">${i+1}</span><span>${esc(nm(p))}</span>${p===s.host?'<span class="badge">Host</span>':''}${s.online[p]?'':'<small style="color:var(--muted)">offline</small>'}${inG&&s.bots.includes(p)?`<button data-a="rmbot" data-id="${esc(p)}" style="margin-left:auto">Remove</button>`:''}</li>`).join('')}</ol>
+ <div class="row">${inG?`<button class="pri" data-a="start"${s.players.length<2?' disabled':''}>Deal the cards</button>${s.players.length<6?'<button data-a="addbot">Add computer player</button>':''}`:(s.players.length<6?`<button class="pri" data-a="joinme">Take a seat</button>`:'<span>This table is full.</span>')}<button data-a="exit">Back to start</button></div></section>`;
 }
 function tableEl(){
  const s=S,mi=s.players.indexOf(me),cu=s.players[s.turn],top=s.burnTop;
@@ -238,7 +239,7 @@ function tableEl(){
   return `<section class="panel"><h2 style="font-size:36px">${win.includes(me)?'You win the round!':esc(win.map(nm).join(' & '))+' win'+(win.length>1?'':'s')+' the round'}</h2>
   ${s.caller&&!win.includes(s.caller)?`<p style="color:var(--muted)">${esc(nm(s.caller))} called Gandalf but wasn't lowest.</p>`:''}
   <div class="res" style="margin-top:14px">${order.map(p=>`<div class="r${win.includes(p)?' win':''}"><span class="pts">${s.result[p]}</span><div><div class="who">${esc(nm(p))} ${p===s.caller?'<span class="badge">Called Gandalf</span>':''}<small>Total so far: ${s.scores[p]??0}</small></div>${handEl(p,true)}</div></div>`).join('')}</div>
-  <div class="row">${s.players.includes(me)?`<button class="pri" data-a="start">Deal again</button>`:`<button class="pri" data-a="joinme">Join next round</button>`}<button data-a="exit">Back to start</button></div></section>`;
+  <div class="row">${s.players.includes(me)?`<button class="pri" data-a="start">Deal again</button>${s.players.length<6?'<button data-a="addbot">Add computer player</button>':''}${s.bots.filter(b=>s.players.includes(b)).map(b=>`<button data-a="rmbot" data-id="${esc(b)}">Remove ${esc(nm(b))}</button>`).join('')}`:`<button class="pri" data-a="joinme">Join next round</button>`}<button data-a="exit">Back to start</button></div></section>`;
  }
  const owe=s.owes[me],pileGo=cu===me&&s.step==='start'&&!owe,burnTap=!pileGo&&mi>=0&&top&&!owe;
  const held=s.held?`<div class="pile">${cardEl(s.held,{p:'held'})}<span>${cu===me?'Your card':esc(nm(cu))+"'s card"}</span></div>`:'';
@@ -262,7 +263,7 @@ function onCard(cid){
  else if(k==='kinglook')act('kingLook',cid);
  else if(k==='kingswap')act('kingSwap',cid);
 }
-function onAct(a){
+function onAct(a,el){
  if(a==='create')create();
  else if(a==='join')join($('#jc')&&$('#jc').value);
  else if(a==='exit')closeGame();
@@ -283,8 +284,10 @@ function onAct(a){
  else if(a==='tap'){ui.mode='tap';ui.sel=[];render()}
  else if(a==='tapoff'){ui.mode=null;render()}
  else if(a==='skipturn')act('skipTurn');
+ else if(a==='addbot')act('addBot');
+ else if(a==='rmbot')act('removeBot',el&&el.dataset.id);
 }
-document.addEventListener('click',e=>{const c=e.target.closest('[data-cid]');if(c){onCard(c.dataset.cid);return}const b=e.target.closest('[data-a]');if(b&&!b.disabled)onAct(b.dataset.a)});
+document.addEventListener('click',e=>{const c=e.target.closest('[data-cid]');if(c){onCard(c.dataset.cid);return}const b=e.target.closest('[data-a]');if(b&&!b.disabled)onAct(b.dataset.a,b)});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='jc')onAct('join');else if(e.key==='Enter'&&e.target.id==='nm')onAct(location.hash.length===5?'join':'create');else if((e.key==='Enter'||e.key===' ')&&e.target.dataset&&e.target.dataset.cid){e.preventDefault();onCard(e.target.dataset.cid)}});
 document.addEventListener('input',e=>{if(e.target.id==='nm')myName=e.target.value});
 
