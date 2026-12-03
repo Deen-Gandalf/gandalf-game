@@ -16,7 +16,7 @@ const rid=()=>crypto.randomBytes(6).toString('hex');
 const val=c=>c.r==='JK'?0:c.r==='A'?1:c.r==='J'?11:c.r==='Q'?12:c.r==='K'?((c.s==='S'||c.s==='C')?13:-1):+c.r;
 const label=c=>c.r==='JK'?'a Joker':c.r+SUIT[c.s];
 const powerOf=c=>({'7':'peekOwn','8':'peekOwn','9':'peekOpp','10':'peekOpp',J:'jack',Q:'skip'})[c.r]||(c.r==='K'&&(c.s==='S'||c.s==='C')?'king':null);
-const POW={peekOwn:'look at one of your own cards',peekOpp:"look at one of an opponent's cards",jack:'swap any two cards (at least one yours) without looking',king:"look at an opponent's card, then choose whether to swap it with one of yours",skip:'skip the next player'};
+const POW={peekOwn:'look at one of your own cards',peekOpp:"look at one of an opponent's cards",jack:'swap any two cards on the table without looking',king:"look at an opponent's card, then choose whether to swap it with one of yours",skip:'skip the next player'};
 function newDeck(){const d=[];let n=0;for(const s of 'SHDC')for(const r of RANKS)d.push({id:'c'+n++,r,s});d.push({id:'c'+n++,r:'JK',s:'R'},{id:'c'+n++,r:'JK',s:'B'});return d}
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=crypto.randomInt(i+1);[a[i],a[j]]=[a[j],a[i]]}return a}
 const count=h=>(h||[]).filter(Boolean).length;
@@ -43,7 +43,7 @@ function endTurn(s,skip){
  s.turn=i;
 }
 function canPower(s,p){const mine=count(s.hands[me]),opp=s.players.some(q=>q!==me&&count(s.hands[q]));
- return p==='peekOwn'?mine>0:p==='jack'?mine>0&&(mine>1||opp):opp}
+ return p==='peekOwn'?mine>0:p==='jack'?s.players.reduce((n,q)=>n+count(s.hands[q]),0)>=2:opp}
 const A={
  join(s){if(s.players.includes(me))return false;if(!['lobby','end'].includes(s.phase))return 'This round is in progress. You can join when it ends.';if(s.players.length>=6)return 'This table is full (6 players).';s.players.push(me);s.scores=s.scores||{};s.scores[me]=s.scores[me]||0;log(s,me,'{a} joined the table.')},
  leave(s){if(!['lobby','end'].includes(s.phase))return 'You can leave between rounds.';s.players=s.players.filter(p=>p!==me);if(s.host===me)s.host=s.players[0]||null;if(s.hands)delete s.hands[me];log(s,me,'{a} left the table.')},
@@ -71,9 +71,11 @@ const A={
   if(s.power==='peekOwn'&&f.p!==me)return 'Pick one of your own cards.';if(s.power==='peekOpp'&&f.p===me)return "Pick an opponent's card.";
   s.peek={by:me,cardId:cid,n:Date.now()};log(s,me,f.p===me?'{a} looked at their own card #'+(f.i+1)+'.':"{a} looked at {b}'s card #"+(f.i+1)+'.',f.p);endTurn(s,false)},
  jack(s,a,b){if(!myTurn(s)||s.step!=='power'||s.power!=='jack')return false;const fa=find(s,a),fb=find(s,b);if(!fa||!fb||a===b)return 'Pick two cards.';
-  if(fa.p!==me&&fb.p!==me)return 'At least one of the two cards must be yours.';
   const t=s.hands[fa.p][fa.i];s.hands[fa.p][fa.i]=s.hands[fb.p][fb.i];s.hands[fb.p][fb.i]=t;
-  if(fa.p===me&&fb.p===me)log(s,me,'{a} swapped their own cards #'+(fa.i+1)+' and #'+(fb.i+1)+'.');else{const mi=fa.p===me?fa:fb,ot=fa.p===me?fb:fa;log(s,me,'{a} swapped their card #'+(mi.i+1)+" with {b}'s card #"+(ot.i+1)+'.',ot.p)}
+  if(fa.p===me&&fb.p===me)log(s,me,'{a} swapped their own cards #'+(fa.i+1)+' and #'+(fb.i+1)+'.');
+  else if(fa.p===me||fb.p===me){const mi=fa.p===me?fa:fb,ot=fa.p===me?fb:fa;log(s,me,'{a} swapped their card #'+(mi.i+1)+" with {b}'s card #"+(ot.i+1)+'.',ot.p)}
+  else if(fa.p===fb.p)log(s,me,"{a} swapped {b}'s cards #"+(fa.i+1)+' and #'+(fb.i+1)+'.',fa.p);
+  else{log(s,me,"{a} swapped {b}'s card #"+(fa.i+1)+" with {d}'s card #"+(fb.i+1)+'.',fa.p);s.log[s.log.length-1].d=fb.p}
   endTurn(s,false)},
  kingLook(s,cid){if(!myTurn(s)||s.step!=='power'||s.power!=='king')return false;const f=find(s,cid);if(!f||f.p===me)return "Pick an opponent's card.";
   s.peek={by:me,cardId:cid,n:Date.now()};s.kTarget=cid;s.step='kswap';log(s,me,"{a} is looking at {b}'s card #"+(f.i+1)+'…',f.p)},
